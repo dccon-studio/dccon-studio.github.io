@@ -4097,4 +4097,53 @@ const miniClear118=paintMini1116;paintMini1116=function(){let result=miniClear11
 
 window.addEventListener('resize',()=>{if(!saveDetail118.classList.contains('hidden'))positionToolPanelNext(saveDetail118,saveButton118,280)});
 
+// Home backup: read stored records without opening the editor or cloning history.
+let homeBackupBusy118=false;
+async function backupRecordHome118(x,progress){
+ if(!x||!Array.isArray(x.items))throw Error('프로젝트 데이터를 읽을 수 없습니다.');
+ const {history118:ignored,...meta}=x;
+ const out={...meta};
+ async function convert(i){if(!i?.blob)return i;const {blob,...rest}=i;const data=await new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(r.result);r.onerror=()=>reject(r.error||Error('이미지 읽기 실패'));r.onabort=()=>reject(Error('이미지 읽기 중단'));r.readAsDataURL(blob)});progress();return {...rest,originalName:i.originalName||blob.name||i.name,data};}
+ for(const k of ['items','archive','retained'])if(Array.isArray(x[k])){out[k]=[];for(const i of x[k])out[k].push(await convert(i));}
+ if(x.cover118)out.cover118=await convert(x.cover118);
+ return out;
+}
+async function homeBackup118(id=null){
+ if(p||opening118||homeBackupBusy118)return;
+ homeBackupBusy118=true;homeMenu=null;renderHome();
+ let status,close;
+ action(id?'프로젝트 백업':'전체 폴더 / 프로젝트 백업',b=>{b.append(el('p','muted','저장된 프로젝트를 편집 화면에 진입하지 않고 백업합니다. 기존 백업과 동일하게 실행 취소 / 다시 실행 기록은 제외됩니다.'));status=el('p','','저장 데이터 확인 중…');b.append(status);close=btn('닫기',close51);close.disabled=true;row51(b).append(close)});
+ const dialog=$('actionDialog'),prevent=e=>e.preventDefault();dialog.addEventListener('cancel',prevent);$('actionClose').disabled=true;$('homeBackupAll118').disabled=true;
+ try{
+  await saveChain;
+  const ids=id?[id]:(db?await req('readonly',s=>s.getAllKeys()):mem.map(x=>x.id));
+  const layout=id?null:structuredClone(homeData);let parts=[],count=0,images=0;
+  if(!id)parts.push('{"format":"dccon-home-backup-v1","layout":',JSON.stringify(layout),',"projects":[');
+  for(const key of ids){status.textContent=`프로젝트 ${count+1}/${ids.length} · 저장 데이터 읽는 중…`;const x=await fetchProject118(key);if(!x)throw Error('프로젝트가 존재하지 않습니다.');const name=x.name;const data=await backupRecordHome118(x,()=>{images++;status.textContent=`프로젝트 ${count+1}/${ids.length} · ${name} · 이미지 ${images}개 읽음`});if(!id&&count)parts.push(',');parts.push(new Blob([JSON.stringify(data)],{type:'application/json'}));count++;if(id){download(new Blob(parts,{type:'application/json'}),name+'.json');}await new Promise(r=>setTimeout(r,0));}
+  if(!id){parts.push(']}');download(new Blob(parts,{type:'application/json'}),'디시콘 작업실 전체 백업 '+new Date().toISOString().slice(0,10)+'.json');}
+  status.textContent=`백업 파일 다운로드 요청 완료 · 프로젝트 ${count}개 · 이미지 ${images}개`;
+ }catch(e){console.error(e);status.textContent='백업 실패: '+(e.message||String(e))+' · 기존 데이터는 변경되지 않았습니다.';status.classList.add('warn');}
+ finally{homeBackupBusy118=false;dialog.removeEventListener('cancel',prevent);$('actionClose').disabled=false;close.disabled=false;$('homeBackupAll118').disabled=false;}
+}
+const homeBackupCard118=cardHome;cardHome=function(id,scope){const c=homeBackupCard118(id,scope);if(c&&!homeData.folders[id]){const m=c.querySelector('.homeMenu');if(m){const b=btn('프로젝트 백업',()=>homeBackup118(id));m.insertBefore(b,m.lastElementChild);}}return c;};
+const homeBackupAllButton118=btn('전체 백업',()=>homeBackup118());homeBackupAllButton118.id='homeBackupAll118';homeBackupAllButton118.title='전체 폴더 및 프로젝트 백업';$('restore').before(homeBackupAllButton118);
+// Bundle restore adds new records and remaps folder membership; never overwrites existing records.
+const restoreSingleHome118=restore;
+restore=async function(f){
+ if(homeBackupBusy118||p)return;
+ // Identify our bundle by its leading format field, without reading legacy files twice.
+ const prefix=await f.slice(0,128).text();if(!/^\s*\{\s*"format"\s*:\s*"dccon-home-backup-v1"/.test(prefix))return restoreSingleHome118(f);
+ homeBackupBusy118=true;
+ try{
+  const pack=JSON.parse(await f.text());if(pack.format!=='dccon-home-backup-v1'||!Array.isArray(pack.projects)||!Array.isArray(pack.layout?.root)||!pack.layout.folders||typeof pack.layout.folders!=='object')throw Error('잘못된 전체 백업 형식');
+  if(!confirm(`프로젝트 ${pack.projects.length}개와 폴더를 새로 복원할까요? 기존 데이터는 유지됩니다.`))return;
+  await saveChain;const names=new Set((await homeSummaries118()).map(x=>x.name)),map=new Map(),records=[];
+  for(const x of pack.projects){if(!x||typeof x.id!=='string'||map.has(x.id)||typeof x.name!=='string'||!Array.isArray(x.items)||x.items.length>200)throw Error('잘못된 프로젝트 데이터');const old=x.id; x.id=uid();map.set(old,x.id);const base=x.name;let n=1;while(names.has(x.name)){x.name=base+' (복원'+(n===1?'':' '+n)+')';n++;}names.add(x.name);delete x.history118;delete x.cleanup1111;x.groups=x.groups||{};for(const i of [...x.items,...(x.archive||[]),...(x.retained||[]),...(x.cover118?[x.cover118]:[])])if(i.data){const r=await fetch(i.data);const b=await r.blob();i.blob=new File([b],i.originalName||i.name,{type:b.type});delete i.data;}records.push(x);}
+  const folders={},folderMap=new Map(),used=new Set();for(const [old,f] of Object.entries(pack.layout.folders)){if(!f||typeof f.name!=='string'||!Array.isArray(f.ids))throw Error('잘못된 폴더 데이터');const id=uid();folderMap.set(old,id);folders[id]={...f,id,ids:f.ids.map(k=>map.get(k)).filter(k=>k&&!used.has(k)&&(used.add(k),true))};}
+  const root=[],seen=new Set();for(const old of pack.layout.root){const k=folderMap.get(old)||map.get(old);if(k&&!used.has(k)&&!seen.has(k)){root.push(k);seen.add(k);}}for(const k of [...Object.keys(folders),...map.values()])if(!used.has(k)&&!seen.has(k)){root.push(k);seen.add(k);}
+  if(db)await req('readwrite',s=>{for(const x of records)s.add(x);});else mem.push(...records);
+  Object.assign(homeData.folders,folders);homeData.root.push(...root);persistHome();invalidateSummary118();homeProjects=await homeSummaries118();reconcileHome();renderHome();alert('전체 백업 복원 완료');
+ }catch(e){console.error(e);alert('전체 백업 복원 중 오류: '+(e.message||String(e)));}finally{homeBackupBusy118=false;}
+};
+
 </script></html>
